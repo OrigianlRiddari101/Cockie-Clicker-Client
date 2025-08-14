@@ -1,0 +1,325 @@
+// ==UserScript==
+// @name         Cookie Clicker Dev GUI with Ruin The Run + Cookie Add & Full Reset (Ascension, Lumps & Milk Reset)
+// @namespace    http://tampermonkey.net/
+// @version      2.5
+// @description  GUI to buy buildings, add/remove cookies, unlock achievements, ruin the run, and fully reset everything in Cookie Clicker including ascensions, sugar lumps, and milk. Press ` to toggle GUI. 🍪💥🏆🏢
+// @author       
+// @match        https://orteil.dashnet.org/cookieclicker/*
+// @grant        none
+// ==/UserScript==
+
+(function () {
+    'use strict';
+    let guiVisible = false;
+    let gui;
+
+    function createGUI() {
+        console.log('[Script] Creating GUI');
+
+        gui = document.createElement('div');
+        Object.assign(gui.style, {
+            position: 'fixed',
+            top: '10px',
+            left: '10px',
+            maxWidth: '45vw',
+            backgroundColor: 'rgba(0, 0, 0, 0.85)',
+            color: '#fff',
+            padding: '10px',
+            borderRadius: '8px',
+            zIndex: 10000,
+            fontFamily: 'Arial, sans-serif',
+            overflowY: 'auto',
+            maxHeight: '90vh',
+            display: 'none',
+            userSelect: 'none'
+        });
+
+        // Remove Cookies Section
+        const removeLabel = document.createElement('label');
+        removeLabel.textContent = 'Remove Cookies: ';
+        gui.appendChild(removeLabel);
+
+        const removeInput = document.createElement('input');
+        removeInput.type = 'number';
+        removeInput.min = 1;
+        removeInput.value = 1000000;
+        removeInput.style.width = '150px';
+        removeInput.style.marginRight = '10px';
+        gui.appendChild(removeInput);
+
+        const removeBtn = document.createElement('button');
+        removeBtn.textContent = 'Remove';
+        removeBtn.onclick = () => {
+            const amount = parseFloat(removeInput.value);
+            if (!isNaN(amount) && amount > 0) {
+                Game.cookies = Math.max(0, Game.cookies - amount);
+                console.log(`🍪 Removed ${amount} cookies.`);
+            }
+        };
+        gui.appendChild(removeBtn);
+
+        gui.appendChild(document.createElement('br'));
+        gui.appendChild(document.createElement('br'));
+
+        // Add Cookies Section
+        const addLabel = document.createElement('label');
+        addLabel.textContent = 'Add Cookies: ';
+        gui.appendChild(addLabel);
+
+        const addInput = document.createElement('input');
+        addInput.type = 'number';
+        addInput.min = 0;
+        addInput.value = 1000000;
+        addInput.style.width = '150px';
+        addInput.style.marginRight = '10px';
+        gui.appendChild(addInput);
+
+        const addBtn = document.createElement('button');
+        addBtn.textContent = 'Add';
+        addBtn.onclick = () => {
+            const amount = parseFloat(addInput.value);
+            if (!isNaN(amount) && amount > 0) {
+                Game.cookies += amount;
+                Game.cookiesEarned += amount;
+                console.log(`🍪 Added ${amount} cookies.`);
+            }
+        };
+        gui.appendChild(addBtn);
+
+        gui.appendChild(document.createElement('hr'));
+
+        // Building purchase section
+        const buildingLabel = document.createElement('label');
+        buildingLabel.textContent = 'Building: ';
+        gui.appendChild(buildingLabel);
+
+        const buildingSelect = document.createElement('select');
+        buildingSelect.style.margin = '0 10px 0 5px';
+        gui.appendChild(buildingSelect);
+
+        const buildingAmountInput = document.createElement('input');
+        buildingAmountInput.type = 'number';
+        buildingAmountInput.min = 1;
+        buildingAmountInput.value = 1;
+        buildingAmountInput.style.width = '80px';
+        buildingAmountInput.style.marginRight = '20px';
+        gui.appendChild(buildingAmountInput);
+
+        const buyBtn = document.createElement('button');
+        buyBtn.textContent = 'Buy';
+        buyBtn.onclick = () => {
+            const buildingName = buildingSelect.value;
+            const buildingCount = parseInt(buildingAmountInput.value);
+
+            if (!Game.Objects[buildingName] || isNaN(buildingCount) || buildingCount < 1) {
+                alert('Invalid building or amount.');
+                return;
+            }
+
+            const building = Game.Objects[buildingName];
+            const currentAmount = building.amount;
+            const totalCost = building.getSumPrice(currentAmount, currentAmount + buildingCount - 1);
+
+            if (Game.cookies < totalCost) {
+                const needed = totalCost - Game.cookies;
+                Game.cookies += needed;
+                Game.cookiesEarned += needed;
+                console.log(`💰 Gave ${needed} cookies to fund ${buildingCount} ${buildingName}(s).`);
+            }
+
+            building.buy(buildingCount);
+            Game.recalculateGains = 1;
+            console.log(`✅ Bought ${buildingCount} ${buildingName}(s)`);
+        };
+        gui.appendChild(buyBtn);
+
+        gui.appendChild(document.createElement('hr'));
+
+        // Achievements toggle button
+        const toggleAchBtn = document.createElement('button');
+        toggleAchBtn.textContent = 'Show Achievements';
+        toggleAchBtn.style.marginBottom = '10px';
+        toggleAchBtn.onclick = () => {
+            const isVisible = achievementList.style.display !== 'none';
+            achievementList.style.display = isVisible ? 'none' : 'block';
+            toggleAchBtn.textContent = isVisible ? 'Show Achievements' : 'Hide Achievements';
+        };
+        gui.appendChild(toggleAchBtn);
+
+        const achievementList = document.createElement('div');
+        achievementList.style.maxHeight = '300px';
+        achievementList.style.overflowY = 'auto';
+        achievementList.style.border = '1px solid #444';
+        achievementList.style.padding = '5px';
+        achievementList.style.marginTop = '5px';
+        achievementList.style.display = 'none';
+        gui.appendChild(achievementList);
+
+        for (const id in Game.AchievementsById) {
+            const ach = Game.AchievementsById[id];
+            const checkbox = document.createElement('input');
+            checkbox.type = 'checkbox';
+            checkbox.checked = ach.won;
+            checkbox.style.marginRight = '6px';
+            checkbox.onchange = () => {
+                ach.won = checkbox.checked ? 1 : 0;
+                Game.AchievementsOwned = Game.AchievementsById.filter(a => a.won).length;
+                Game.recalculateGains = 1;
+            };
+
+            const label = document.createElement('label');
+            label.textContent = ach.name;
+            label.style.marginRight = '15px';
+
+            const container = document.createElement('div');
+            container.style.marginBottom = '4px';
+            container.appendChild(checkbox);
+            container.appendChild(label);
+
+            achievementList.appendChild(container);
+        }
+
+        gui.appendChild(document.createElement('hr'));
+
+        // Ruin The Run button
+        const ruinBtn = document.createElement('button');
+        ruinBtn.textContent = '💥 Ruin The Run';
+        ruinBtn.style.backgroundColor = '#a00';
+        ruinBtn.style.color = '#fff';
+        ruinBtn.style.padding = '10px';
+        ruinBtn.style.marginTop = '10px';
+        ruinBtn.style.borderRadius = '5px';
+        ruinBtn.style.fontWeight = 'bold';
+        ruinBtn.onclick = () => {
+            Game.cookies = 1e+120;
+            Game.cookiesEarned = 1e+120;
+
+            for (const name in Game.Objects) {
+                const obj = Game.Objects[name];
+                obj.amount = 999;
+                obj.bought = 999;
+            }
+
+            for (const upg of Game.UpgradesById) {
+                upg.unlock();
+                upg.bought = 1;
+            }
+
+            for (const ach of Game.AchievementsById) {
+                ach.won = 1;
+            }
+
+            Game.AchievementsOwned = Game.AchievementsById.length;
+            Game.recalculateGains = 1;
+            console.log('💀 You ruined the run. Everything maxed.');
+        };
+        gui.appendChild(ruinBtn);
+
+        // Remove Everything button (full reset)
+        const resetBtn = document.createElement('button');
+        resetBtn.textContent = '🧹 Remove Everything (Full Reset)';
+        resetBtn.style.backgroundColor = '#444';
+        resetBtn.style.color = '#fff';
+        resetBtn.style.padding = '10px';
+        resetBtn.style.marginTop = '10px';
+        resetBtn.style.borderRadius = '5px';
+        resetBtn.style.fontWeight = 'bold';
+        resetBtn.onclick = () => {
+            if (!confirm('Are you sure you want to remove EVERYTHING? This cannot be undone.')) return;
+
+            // Reset cookies
+            Game.cookies = 0;
+            Game.cookiesEarned = 0;
+            Game.cookiesReset = 0;
+
+            // Reset buildings
+            for (const name in Game.Objects) {
+                const obj = Game.Objects[name];
+                obj.amount = 0;
+                obj.bought = 0;
+                if (obj.level) obj.level = 0;
+                if (obj.minigame) {
+                    if (obj.minigame.reset) obj.minigame.reset();
+                    else {
+                        for (const key in obj.minigame) {
+                            if (typeof obj.minigame[key] === 'number') obj.minigame[key] = 0;
+                            else if (typeof obj.minigame[key] === 'boolean') obj.minigame[key] = false;
+                            else if (Array.isArray(obj.minigame[key])) obj.minigame[key] = [];
+                        }
+                    }
+                }
+            }
+
+            // Reset upgrades
+            for (const upg of Game.UpgradesById) {
+                upg.bought = 0;
+                upg.unlocked = 0;
+            }
+
+            // Reset achievements
+            for (const ach of Game.AchievementsById) {
+                ach.won = 0;
+            }
+
+            // Reset ascension/prestige
+            Game.prestige = 0;
+            Game.ascensions = 0;
+            Game.ascendTimer = 0;
+            Game.ascendMeter = 0;
+            Game.ascendMeterTotal = 0;
+
+            // Reset sugar lumps
+            Game.lumps = 0;
+            Game.lumpsTotal = 0;
+            Game.lumpT = 0;
+            Game.lumpCurrentType = 0;
+
+            // Reset milk
+            Game.milkProgress = 0;
+            Game.milkType = 0;
+
+            Game.AchievementsOwned = 0;
+            Game.recalculateGains = 1;
+
+            Game.Played = 0;
+            Game.season = null;
+
+            Game.UpdateMenu();
+            Game.RefreshStore();
+            Game.CalculateGains();
+            Game.draw();
+
+            console.log('🧹 Everything has been removed/reset including ascensions, sugar lumps, and milk.');
+        };
+        gui.appendChild(resetBtn);
+
+        // Populate building dropdown
+        for (const name in Game.Objects) {
+            const option = document.createElement('option');
+            option.value = name;
+            option.textContent = name;
+            buildingSelect.appendChild(option);
+        }
+
+        document.body.appendChild(gui);
+
+        // Toggle GUI with backtick `
+        document.addEventListener('keydown', (e) => {
+            if (e.key === '`' && !e.repeat) {
+                guiVisible = !guiVisible;
+                gui.style.display = guiVisible ? 'block' : 'none';
+                console.log(`[Script] GUI ${guiVisible ? 'shown' : 'hidden'}`);
+            }
+        });
+
+        console.log('[Script] GUI ready — press ` to toggle.');
+    }
+
+    // Wait for game to load before creating GUI
+    const waitForGame = setInterval(() => {
+        if (typeof Game !== 'undefined' && Game.ready && Game.Objects && Game.AchievementsById) {
+            clearInterval(waitForGame);
+            createGUI();
+        }
+    }, 500);
+})();
